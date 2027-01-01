@@ -105,18 +105,25 @@ jobs:
           rustup toolchain install 1.98.0 --profile minimal --component rust-src
           rustup toolchain list; rustc +1.98.0 --version
 
-      - name: Install glslangValidator from LunarG Vulkan SDK dmg (no Intel brew bottle for glslang)
+      - name: Install glslangValidator (LunarG Vulkan SDK dmg; brew glslang has no Intel bottle)
         run: |
-          set -eux
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/vulkan-sdk.dmg" https://sdk.lunarg.com/sdk/download/latest/mac/vulkan-sdk.dmg
-          hdiutil attach "$RUNNER_TEMP/vulkan-sdk.dmg" -nobrowse -quiet -mountpoint /Volumes/vulkansdk
-          GV="$(find /Volumes/vulkansdk -name glslangValidator -type f | head -1)"
-          echo "GV=$GV"
+          set -euxo pipefail
+          DMG="$RUNNER_TEMP/vulkan-sdk.dmg"
+          curl -fsSL --retry 3 -o "$DMG" https://sdk.lunarg.com/sdk/download/latest/mac/vulkan-sdk.dmg
+          ls -l "$DMG"
+          file "$DMG" || true
+          ATTACH_OUT="$(hdiutil attach "$DMG" -nobrowse -noverify -noautoopen 2>&1 || true)"
+          echo "$ATTACH_OUT"
+          GV="$(find /Volumes -maxdepth 6 -name glslangValidator -type f 2>/dev/null | head -1 || true)"
+          if [ -z "$GV" ]; then
+            echo "SDK dmg path failed; falling back to brew install glslang"
+            brew install glslang
+            GV="$(brew --prefix glslang)/bin/glslangValidator"
+          fi
           sudo cp "$GV" /usr/local/bin/glslangValidator
           sudo chmod +x /usr/local/bin/glslangValidator
           which glslangValidator
           glslangValidator --version | head -3 || true
-          hdiutil detach /Volumes/vulkansdk -quiet || true
 
       - name: Install ipsw (AEA key extraction)
         run: brew install blacktop/tap/ipsw
