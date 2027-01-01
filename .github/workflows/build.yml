@@ -125,8 +125,10 @@ jobs:
             GV="$(brew --prefix glslang)/bin/glslangValidator"
           fi
           echo "GV=$GV"
-          sudo cp "$GV" /usr/local/bin/glslangValidator
-          sudo chmod +x /usr/local/bin/glslangValidator
+          if [ "$(cd "$(dirname "$GV")" && pwd)/$(basename "$GV")" != "/usr/local/bin/glslangValidator" ]; then
+            sudo cp -f "$GV" /usr/local/bin/glslangValidator
+          fi
+          sudo chmod +x /usr/local/bin/glslangValidator || true
           which glslangValidator
           glslangValidator --version | head -3 || true
 
