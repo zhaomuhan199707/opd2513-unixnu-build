@@ -105,30 +105,24 @@ jobs:
           rustup toolchain install 1.98.0 --profile minimal --component rust-src
           rustup toolchain list; rustc +1.98.0 --version
 
-      - name: Install glslangValidator (Vulkan SDK dmg; BSD find has no -maxdepth)
+      - name: Install glslangValidator (LunarG SDK zip; brew glslang fallback)
         run: |
           set -euxo pipefail
-          DMG="$RUNNER_TEMP/vulkan-sdk.dmg"
-          curl -fsSL --retry 3 --max-time 180 -o "$DMG" https://sdk.lunarg.com/sdk/download/latest/mac/vulkan-sdk.dmg
-          ls -l "$DMG"
-          sudo mkdir -p /Volumes/vulkansdk
-          ATTACH_OUT="$(hdiutil attach "$DMG" -nobrowse -noverify -noautoopen -mountpoint /Volumes/vulkansdk 2>&1 || true)"
-          echo "$ATTACH_OUT"
-          ls /Volumes || true
-          GV="$(find /Volumes/vulkansdk -name glslangValidator -type f 2>/dev/null | head -1 || true)"
+          Z="$RUNNER_TEMP/vulkansdk.zip"
+          curl -fsSL --retry 3 --max-time 240 -o "$Z" https://sdk.lunarg.com/sdk/download/latest/mac/vulkan-sdk.dmg
+          ls -l "$Z"; file "$Z" || true
+          mkdir -p "$RUNNER_TEMP/vulkansdk"
+          unzip -q -o "$Z" -d "$RUNNER_TEMP/vulkansdk" || true
+          GV="$(find "$RUNNER_TEMP/vulkansdk" -name glslangValidator -type f 2>/dev/null | head -1 || true)"
           if [ -z "$GV" ]; then
-            GV="$(find /Volumes -name glslangValidator -type f 2>/dev/null | head -1 || true)"
-          fi
-          if [ -z "$GV" ]; then
-            echo "SDK path failed; brew install glslang"
+            echo "SDK zip path failed; brew install glslang"
             brew install glslang
             GV="$(brew --prefix glslang)/bin/glslangValidator"
           fi
           echo "GV=$GV"
-          if [ "$(cd "$(dirname "$GV")" && pwd)/$(basename "$GV")" != "/usr/local/bin/glslangValidator" ]; then
-            sudo cp -f "$GV" /usr/local/bin/glslangValidator
+          if [ -z "$(command -v glslangValidator || true)" ]; then
+            sudo ln -sf "$GV" /usr/local/bin/glslangValidator
           fi
-          sudo chmod +x /usr/local/bin/glslangValidator || true
           which glslangValidator
           glslangValidator --version | head -3 || true
 
