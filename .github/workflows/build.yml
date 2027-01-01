@@ -38,12 +38,13 @@ jobs:
           ref: c98200f5c155b26b5dd3edef340e4ea25795db13
           path: checkouts/UniXNU-iceland
 
-      - name: Check out UniXNU-sheng (d08f67e)
+      - name: Check out UniXNU-sheng (d08f67e) with driver submodules
         uses: actions/checkout@v4
         with:
           repository: UniXNU/UniXNU-sheng
           ref: d08f67e108e3a123ad42b42c308fbc417da20951
           path: checkouts/UniXNU-sheng
+          submodules: recursive
 
       - name: Check out UniXNU-sm8850-common (8ac73efc)
         uses: actions/checkout@v4
