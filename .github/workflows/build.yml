@@ -15,8 +15,10 @@ jobs:
       HOMEBREW_NO_INSTALL_CLEANUP: "1"
       UNIXNU_IPSW_JOBS: "16"
       NATIVE_METAL_DIR: ${{ github.workspace }}/checkouts/NativeMetal-a840
+      UNIXNU_UNIQUE_CHIP_ID: "00000001"
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - name: Check out this repo (patches + workflow)
+      - name: Check out this repo (patches + workflow + fw inputs)
         uses: actions/checkout@v4
         with:
           path: repo
@@ -29,11 +31,11 @@ jobs:
           path: checkouts/UniXNU
           submodules: recursive
 
-      - name: Check out UniXNU-iceland device repo (d0016a47)
+      - name: Check out UniXNU-iceland official (c98200f5)
         uses: actions/checkout@v4
         with:
-          repository: zhangxucheng018/UniXNU-iceland
-          ref: d0016a472981f94965dd5ac2896f0fd165b205b9
+          repository: UniXNU/UniXNU-iceland
+          ref: c98200f5c155b26b5dd3edef340e4ea25795db13
           path: checkouts/UniXNU-iceland
 
       - name: Check out UniXNU-sheng (d08f67e)
@@ -43,11 +45,11 @@ jobs:
           ref: d08f67e108e3a123ad42b42c308fbc417da20951
           path: checkouts/UniXNU-sheng
 
-      - name: Check out UniXNU-sm8850-common (d578c762)
+      - name: Check out UniXNU-sm8850-common (8ac73efc)
         uses: actions/checkout@v4
         with:
-          repository: hzt2476141507/UniXNU-sm8850-common
-          ref: d578c762ea54e31de459954afbee0cd6b9384ebb
+          repository: zhangxucheng018/UniXNU-sm8850-common
+          ref: 8ac73efcac953fcdf3d67fbc6151dacf2d8a8fc4
           path: checkouts/UniXNU-sm8850-common
 
       - name: Check out uefi-iceland (4972f09)
@@ -64,13 +66,15 @@ jobs:
           ref: 5620c1960cfd2d2fb6588a87cbf409ea61e52134
           path: checkouts/NativeMetal-a840
 
-      - name: Apply board.toml and NativeMetal patches
+      - name: Apply NativeMetal patches + stage firmware inputs
         run: |
           set -euo pipefail
-          git -C checkouts/UniXNU-iceland apply -v "$GITHUB_WORKSPACE/repo/board.patch"
           git -C checkouts/NativeMetal-a840 apply -v "$GITHUB_WORKSPACE/repo/nativemetal.patch"
-          git -C checkouts/UniXNU-iceland diff --stat
           git -C checkouts/NativeMetal-a840 diff --stat
+          mkdir -p "$GITHUB_WORKSPACE/inputs"
+          cp -R "$GITHUB_WORKSPACE/repo/inputs/gpu-fw" "$GITHUB_WORKSPACE/inputs/"
+          cp -R "$GITHUB_WORKSPACE/repo/inputs/touch-fw" "$GITHUB_WORKSPACE/inputs/"
+          ls -l "$GITHUB_WORKSPACE/inputs/gpu-fw" "$GITHUB_WORKSPACE/inputs/touch-fw"
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
@@ -119,7 +123,16 @@ jobs:
           ./unixnu defconfig iceland_macos_defconfig -D ../UniXNU-iceland
           ./unixnu fetch
           ./unixnu tree
-          ln -sfn "$GITHUB_WORKSPACE/checkouts/UniXNU-sheng" "out/iceland/macos-27.3-26C5035r/iceland_macos/tree/UniXNU-sheng"
+
+      - name: Build Ath12kWifi kernel objects (for in-kernel Wi-Fi)
+        run: |
+          set -euxo pipefail
+          OUT="$GITHUB_WORKSPACE/checkouts/UniXNU/out/iceland/macos-27.3-26C5035r/iceland_macos/tree/build/ath12k-wifi-macos27"
+          mkdir -p "$OUT"
+          cd "$GITHUB_WORKSPACE/checkouts/UniXNU-sheng"
+          python3 scripts/build-ath12k-wifi.py drivers/Ath12kWifi "$OUT"
+          ls "$OUT" | wc -l
+          ls "$OUT" | head -5
 
       - name: Extract and decrypt the macOS 27.3 OS image
         working-directory: checkouts/UniXNU
