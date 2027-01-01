@@ -105,26 +105,12 @@ jobs:
           rustup toolchain install 1.98.0 --profile minimal --component rust-src
           rustup toolchain list; rustc +1.98.0 --version
 
-      - name: Install glslangValidator (LunarG SDK zip; brew glslang fallback)
+      - name: Install glslang (mesa configure needs glslangValidator; brew builds from source on Intel)
         run: |
-          set -euxo pipefail
-          Z="$RUNNER_TEMP/vulkansdk.zip"
-          curl -fsSL --retry 3 --max-time 240 -o "$Z" https://sdk.lunarg.com/sdk/download/latest/mac/vulkan-sdk.dmg
-          ls -l "$Z"; file "$Z" || true
-          mkdir -p "$RUNNER_TEMP/vulkansdk"
-          unzip -q -o "$Z" -d "$RUNNER_TEMP/vulkansdk" || true
-          GV="$(find "$RUNNER_TEMP/vulkansdk" -name glslangValidator -type f 2>/dev/null | head -1 || true)"
-          if [ -z "$GV" ]; then
-            echo "SDK zip path failed; brew install glslang"
-            brew install glslang
-            GV="$(brew --prefix glslang)/bin/glslangValidator"
-          fi
-          echo "GV=$GV"
-          if [ -z "$(command -v glslangValidator || true)" ]; then
-            sudo ln -sf "$GV" /usr/local/bin/glslangValidator
-          fi
+          set -eux
+          brew install glslang
           which glslangValidator
-          glslangValidator --version | head -3 || true
+          glslangValidator --version | head -3
 
       - name: Install ipsw (AEA key extraction)
         run: brew install blacktop/tap/ipsw
