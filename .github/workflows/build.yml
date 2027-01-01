@@ -85,6 +85,10 @@ jobs:
           echo "$LLVM_BIN" >> "$GITHUB_PATH"
           brew install unifdef dtc mtools bison
           echo "$(brew --prefix bison)/bin" >> "$GITHUB_PATH"
+          # Rust 1.98.0 + rust-src for NativeMetal -Z build-std (official docs/zh/guide/requirements.md)
+          rustup default 1.98.0 2>/dev/null || rustup toolchain install 1.98.0 --profile minimal
+          rustup component add rust-src --toolchain 1.98.0
+          rustup toolchain list; rustc --version
 
       - name: Install ipsw (AEA key extraction)
         run: brew install blacktop/tap/ipsw
