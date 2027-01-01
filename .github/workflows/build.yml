@@ -130,6 +130,7 @@ jobs:
           set -euxo pipefail
           ./unixnu defconfig iceland_macos_defconfig -D ../UniXNU-iceland
           ./unixnu fetch
+          ./unixnu status --json | head -40
           ./unixnu tree
 
       - name: Build Ath12kWifi kernel objects (for in-kernel Wi-Fi)
