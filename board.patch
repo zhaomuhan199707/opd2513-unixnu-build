@@ -1,0 +1,68 @@
+diff --git a/board.toml b/board.toml
+index 80d6dab..0616e7f 100644
+--- a/board.toml
++++ b/board.toml
+@@ -120,19 +120,47 @@ text_fixups = [
+   "dyld_shared_cache_arm64e.03,5b6ce84,8a782036,2a062036",
+ ]
+ kernel_args = [
+-  "-v",
+-  "serial=3",
++  "serial=0",
+   "debug=0x14e",
+-  "timebase-hz=24000000",
++  "timebase-hz=19200000",
+   "timebase-user=1",
+   "acm=3",
++  "ethernet=1",
++  "fb-half=2",
++  "fb-gpu=1",
++  "fb-bgra=1",
++  "vsync=60",
++  "vsync-fixed=1",
++  "smp=1",
++  "iceland-gpu=11",
++  "gpu-metal=1",
++  "gpu-addon=1",
++  "gpu-bundle-system=1",
++  "offline-hid-input=1",
++  "touch-hid=1",
++  "touch-split=1",
++  "touch=4",
++  "usb=2",
++  "adsp=2",
++  "audio=3",
++  "wifi=3",
++  "bt=2",
++  "backlight=1",
++  "battery=1",
++  "cpufreq=2",
++  "buttons=1",
++  "ml-timeout-sched-preemption=0",
++  "sched_preemption_disable_debug_mode=0",
+   "apfs-boot-shim=1",
+   "cs-lazy=1",
+   "boot-payload-release=1",
+   "use_contiguous_hint=0",
+   "interrupt-masked-debug-mode=0",
+-  "sched_preemption_disable_debug_mode=0",
+   "opd2513-panic-reboot=1",
++  "exec-log=0",
++  "stderr-log=0",
++  "boot-progress=0",
++  "iceland-plog=0",
+ ]
+ 
+ [payload.adt]
+@@ -159,6 +187,11 @@ data_seed_tool = "scripts/make-macos-data-seed.py"
+ data_gib = 128
+ skip_setup = true
+ boot_shims = true
++audio_tool = "../UniXNU-sheng/scripts/build-sheng-audio-hal.py"
++audio_target = "arm64e-apple-macos27.0"
++wifi_tool = "../UniXNU-sheng/scripts/build-wifi-userspace.py"
++wifi_target = "macos27"
++wifi_bin_prefix = "bin"
+ trust_components = ["StaticTrustCache", "Cryptex1,SystemTrustCache", "Cryptex1,AppTrustCache"]
+ 
+ [package]

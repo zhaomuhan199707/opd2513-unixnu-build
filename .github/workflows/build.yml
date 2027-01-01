@@ -1,0 +1,176 @@
+name: opd2513-build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 350
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      UNIXNU_IPSW_JOBS: "16"
+      NATIVE_METAL_DIR: ${{ github.workspace }}/checkouts/NativeMetal-a840
+    steps:
+      - name: Check out this repo (patches + workflow)
+        uses: actions/checkout@v4
+        with:
+          path: repo
+
+      - name: Check out UniXNU core (0f4949e)
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: 0f4949e0e7edfdda2d2484a9bd519c00f40348d9
+          path: checkouts/UniXNU
+          submodules: recursive
+
+      - name: Check out UniXNU-iceland device repo (d0016a47)
+        uses: actions/checkout@v4
+        with:
+          repository: zhangxucheng018/UniXNU-iceland
+          ref: d0016a472981f94965dd5ac2896f0fd165b205b9
+          path: checkouts/UniXNU-iceland
+
+      - name: Check out UniXNU-sheng (d08f67e)
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU-sheng
+          ref: d08f67e108e3a123ad42b42c308fbc417da20951
+          path: checkouts/UniXNU-sheng
+
+      - name: Check out UniXNU-sm8850-common (d578c762)
+        uses: actions/checkout@v4
+        with:
+          repository: hzt2476141507/UniXNU-sm8850-common
+          ref: d578c762ea54e31de459954afbee0cd6b9384ebb
+          path: checkouts/UniXNU-sm8850-common
+
+      - name: Check out uefi-iceland (4972f09)
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/uefi-iceland
+          ref: 4972f097dbd28a88a7480f5cb3e0f20e0a7c6c4d
+          path: checkouts/uefi-iceland
+
+      - name: Check out NativeMetal a840 (5620c19)
+        uses: actions/checkout@v4
+        with:
+          repository: zhangxucheng018/NativeMetal
+          ref: 5620c1960cfd2d2fb6588a87cbf409ea61e52134
+          path: checkouts/NativeMetal-a840
+
+      - name: Apply board.toml and NativeMetal patches
+        run: |
+          set -euo pipefail
+          git -C checkouts/UniXNU-iceland apply -v "$GITHUB_WORKSPACE/repo/board.patch"
+          git -C checkouts/NativeMetal-a840 apply -v "$GITHUB_WORKSPACE/repo/nativemetal.patch"
+          git -C checkouts/UniXNU-iceland diff --stat
+          git -C checkouts/NativeMetal-a840 diff --stat
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install ipsw (AEA key extraction)
+        run: brew install blacktop/tap/ipsw
+
+      - name: Host info
+        run: |
+          sw_vers
+          xcode-select -p
+          xcodebuild -version
+          python3 --version
+          which ipsw && ipsw version
+          df -h /
+
+      - name: defconfig + fetch + tree
+        working-directory: checkouts/UniXNU
+        run: |
+          set -euxo pipefail
+          ./unixnu defconfig iceland_macos_defconfig -D ../UniXNU-iceland
+          ./unixnu fetch
+          ./unixnu tree
+          ln -sfn "$GITHUB_WORKSPACE/checkouts/UniXNU-sheng" "out/iceland/macos-27.3-26C5035r/iceland_macos/tree/UniXNU-sheng"
+
+      - name: Extract and decrypt the macOS 27.3 OS image
+        working-directory: checkouts/UniXNU
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import os, sys
+          sys.path.insert(0, str(Path('scripts').resolve()))
+          from unixnu.cli import parser
+          from unixnu.config import Context
+          from unixnu.ipsw import Ipsw
+          args = parser().parse_args(['build', 'kernel', '-D', '../UniXNU-iceland'])
+          ctx = Context(args)
+          src = Ipsw(ctx)
+          disk = src.disk_image('OS')
+          print('OS_DISK=' + str(disk), flush=True)
+          with open(os.environ['GITHUB_ENV'], 'a') as f:
+              f.write('OS_DISK=%s\n' % disk)
+          PY
+
+      - name: Generate first-install Data seed (--skip-setup --user unixnu)
+        working-directory: checkouts/UniXNU
+        run: |
+          set -euo pipefail
+          WT="$(pwd)/out/iceland/macos-27.3-26C5035r/iceland_macos"
+          mkdir -p "$WT/runtime"
+          cd "$WT/tree"
+          echo '{"name":"unixnu","password":"password"}' | sudo python3 scripts/make-macos-data-seed.py "$OS_DISK" "$WT/runtime/data.dbr" --gib 128 --skip-setup --user-stdin --auto-login
+          ls -l "$WT/runtime/data.dbr"
+          shasum -a 256 "$WT/runtime/data.dbr"
+
+      - name: Upload Data seed
+        uses: actions/upload-artifact@v4
+        with:
+          name: data-seed
+          path: checkouts/UniXNU/out/iceland/macos-27.3-26C5035r/iceland_macos/runtime/data.dbr
+          retention-days: 30
+
+      - name: Build all (kernel, package, firmware, payload)
+        working-directory: checkouts/UniXNU
+        run: |
+          set -euxo pipefail
+          ./unixnu build all -D ../UniXNU-iceland --uefi ../uefi-iceland 2>&1 | tee build-all.log
+
+      - name: Build runtime
+        working-directory: checkouts/UniXNU
+        run: |
+          set -euxo pipefail
+          ./unixnu build runtime -D ../UniXNU-iceland --uefi ../uefi-iceland 2>&1 | tee build-runtime.log
+
+      - name: Pack boot.img
+        working-directory: checkouts/UniXNU
+        run: |
+          set -euxo pipefail
+          ./unixnu bootimg -D ../UniXNU-iceland --uefi ../uefi-iceland 2>&1 | tee bootimg.log
+          ls -l out/iceland/macos-27.3-26C5035r/iceland_macos/boot/
+
+      - name: Upload boot image
+        uses: actions/upload-artifact@v4
+        with:
+          name: bootimg
+          path: checkouts/UniXNU/out/iceland/macos-27.3-26C5035r/iceland_macos/boot/
+          retention-days: 30
+
+      - name: Upload logs (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs
+          path: |
+            checkouts/UniXNU/build-all.log
+            checkouts/UniXNU/build-runtime.log
+            checkouts/UniXNU/bootimg.log
+            checkouts/UniXNU/out/iceland/macos-27.3-26C5035r/iceland_macos/logs/
+          if-no-files-found: ignore
+          retention-days: 30

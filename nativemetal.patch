@@ -1,0 +1,140 @@
+diff --git a/cpp/air-to-nir/src/ir3_pipeline.cpp b/cpp/air-to-nir/src/ir3_pipeline.cpp
+index 1b8aa61..8f48f05 100644
+--- a/cpp/air-to-nir/src/ir3_pipeline.cpp
++++ b/cpp/air-to-nir/src/ir3_pipeline.cpp
+@@ -495,7 +495,6 @@ bool run_frontend_nir_passes(nir_shader *nir, std::string &budget_err) {
+     mark_readonly_global_loads(nir);
+     nir_lower_global_vars_to_local(nir);
+     nir_opt_deref(nir);
+-    nir_lower_small_const_arrays(nir, 16);
+     nir_opt_find_array_copies(nir);
+     nir_opt_copy_prop_vars(nir);
+     nir_opt_dead_write_vars(nir);
+diff --git a/cpp/pm4-a740/src/emitter.cpp b/cpp/pm4-a740/src/emitter.cpp
+index 22e765f..64f43a1 100644
+--- a/cpp/pm4-a740/src/emitter.cpp
++++ b/cpp/pm4-a740/src/emitter.cpp
+@@ -7930,7 +7930,11 @@ NmEmitStatus emit_batch_cabi_impl(const uint8_t *batch_bytes, size_t batch_len,
+     g_pm4_last_tag = "none";
+     g_pm4_has_rp = false;
+ 
++#if defined(__EXCEPTIONS) && __EXCEPTIONS
+     try {
++#else
++    {
++#endif
+         nm::pm4::IbLimits limits{};
+         if (config) {
+             if (config->max_dwords_per_ib > 0) limits.max_dwords_per_ib = config->max_dwords_per_ib;
+@@ -8022,6 +8026,7 @@ NmEmitStatus emit_batch_cabi_impl(const uint8_t *batch_bytes, size_t batch_len,
+         }
+         trim_tls_emit_batch(batch);
+         return NM_EMIT_OK;
++#if defined(__EXCEPTIONS) && __EXCEPTIONS
+     } catch (const std::bad_alloc &) {
+         if (!borrow_tls) nm_pm4_a740_result_free(out_result);
+         return NM_EMIT_ERR_OUT_OF_CAPACITY;
+@@ -8029,6 +8034,9 @@ NmEmitStatus emit_batch_cabi_impl(const uint8_t *batch_bytes, size_t batch_len,
+         if (!borrow_tls) nm_pm4_a740_result_free(out_result);
+         return NM_EMIT_ERR_INVALID_ARGUMENT;
+     }
++#else
++    }
++#endif
+ }
+ 
+ } // namespace
+@@ -8149,7 +8157,11 @@ NmEmitStatus nm_pm4_a740_compile_pso_draw_state_for_chip(
+         return NM_EMIT_FAIL(NM_EMIT_ERR_INVALID_ARGUMENT);
+     }
+     *out_word_count = 0u;
++#if defined(__EXCEPTIONS) && __EXCEPTIONS
+     try {
++#else
++    {
++#endif
+         nm::pm4::IbLimits lim{};
+         lim.max_segments = 1;
+         lim.emit_ib1_preamble = false;
+@@ -8174,11 +8186,15 @@ NmEmitStatus nm_pm4_a740_compile_pso_draw_state_for_chip(
+         std::memcpy(out_words, batch.words.data(), static_cast<size_t>(cnt) * sizeof(uint32_t));
+         *out_word_count = cnt;
+         return NM_EMIT_OK;
++#if defined(__EXCEPTIONS) && __EXCEPTIONS
+     } catch (const std::bad_alloc &) {
+         return NM_EMIT_ERR_OUT_OF_CAPACITY;
+     } catch (...) {
+         return NM_EMIT_FAIL(NM_EMIT_ERR_INVALID_ARGUMENT);
+     }
++#else
++    }
++#endif
+ }
+ 
+ NmEmitStatus nm_pm4_a740_compile_pso_draw_state(
+diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
+index 926121e..c359123 100644
+--- a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
++++ b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
+@@ -40224,6 +40224,7 @@ static void nm_v2_uncap_kick_prefetch_locked(id layerObj,
+     CFTimeInterval _presentedTime;
+     BOOL _presented;
+     NSMutableArray<MTLDrawablePresentedHandler> *_handlers;
++    os_unfair_lock _lock;
+ }
+ - (instancetype)initWithLayer:(id)layer texture:(id<MTLTexture>)texture drawableID:(NSUInteger)did;
+ - (id<MTLTexture>)texture;
+@@ -40240,6 +40241,7 @@ static void nm_v2_uncap_kick_prefetch_locked(id layerObj,
+         _drawableID = did;
+         _presentedTime = 0.0;
+         _presented = NO;
++        _lock = OS_UNFAIR_LOCK_INIT;
+     }
+     return self;
+ }
+@@ -40251,27 +40253,30 @@ static void nm_v2_uncap_kick_prefetch_locked(id layerObj,
+ - (void)addPresentedHandler:(MTLDrawablePresentedHandler)block {
+     if (!block) return;
+     BOOL already = NO;
+-    @synchronized(self) {
+-        if (_presented) {
+-            already = YES;
+-        } else {
+-            if (!_handlers) _handlers = [[NSMutableArray alloc] init];
+-            [_handlers addObject:[block copy]];
+-        }
++    os_unfair_lock_lock(&_lock);
++    if (_presented) {
++        already = YES;
++    } else {
++        if (!_handlers) _handlers = [[NSMutableArray alloc] init];
++        [_handlers addObject:[block copy]];
+     }
++    os_unfair_lock_unlock(&_lock);
+     if (already) block(self);
+ }
+ - (void)present {
+     NSArray<MTLDrawablePresentedHandler> *toRun = nil;
+-    @synchronized(self) {
+-        if (_presented) return;
+-        _presented = YES;
+-        _presentedTime = nm_v2_uptime_sec();
+-        if (_handlers.count > 0) {
+-            toRun = [_handlers copy];
+-            [_handlers removeAllObjects];
+-        }
++    os_unfair_lock_lock(&_lock);
++    if (_presented) {
++        os_unfair_lock_unlock(&_lock);
++        return;
++    }
++    _presented = YES;
++    _presentedTime = nm_v2_uptime_sec();
++    if (_handlers.count > 0) {
++        toRun = [_handlers copy];
++        [_handlers removeAllObjects];
+     }
++    os_unfair_lock_unlock(&_lock);
+     for (MTLDrawablePresentedHandler h in toRun) {
+         h(self);
+     }
