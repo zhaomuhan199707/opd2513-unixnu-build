@@ -77,12 +77,13 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install Homebrew build dependencies
+      - name: Use preinstalled Homebrew LLVM 18 (llvm-lib/llvm-rc/llvm-nm/llvm-objcopy/lld-link) and small tools
         run: |
           set -eux
-          brew install llvm lld dtc mtools unifdef cmake ninja
-          echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
-          echo "$(brew --prefix lld)/bin" >> "$GITHUB_PATH"
+          LLVM_BIN="$(brew --prefix llvm@18)/bin"
+          ls "$LLVM_BIN" | grep -E '^(clang|clang\+\+|llvm-lib|llvm-rc|llvm-nm|llvm-objcopy|lld|ld64\.lld|lld-link)$' || true
+          echo "$LLVM_BIN" >> "$GITHUB_PATH"
+          brew install unifdef dtc mtools
 
       - name: Install ipsw (AEA key extraction)
         run: brew install blacktop/tap/ipsw
