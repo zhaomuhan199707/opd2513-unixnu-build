@@ -83,7 +83,8 @@ jobs:
           LLVM_BIN="$(brew --prefix llvm@18)/bin"
           ls "$LLVM_BIN" | grep -E '^(clang|clang\+\+|llvm-lib|llvm-rc|llvm-nm|llvm-objcopy|lld|ld64\.lld|lld-link)$' || true
           echo "$LLVM_BIN" >> "$GITHUB_PATH"
-          brew install unifdef dtc mtools
+          brew install unifdef dtc mtools bison
+          echo "$(brew --prefix bison)/bin" >> "$GITHUB_PATH"
 
       - name: Install ipsw (AEA key extraction)
         run: brew install blacktop/tap/ipsw
